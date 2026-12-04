@@ -647,6 +647,14 @@ body.modal-open{overflow:hidden}
 .workday-actions{display:flex;justify-content:flex-end;white-space:nowrap}
 @media(max-width:767px){.workday-table .workday-head{display:none}.workday-table .workday-row{display:grid;grid-template-columns:1fr auto;gap:5px 10px;padding:12px;border:1px solid var(--outline-variant);border-radius:var(--radius-lg);margin:0 0 8px}.workday-table .workday-row>b:first-child{grid-column:1/-1}.workday-table .workday-row>span:nth-child(2),.workday-table .workday-row>span:nth-child(3){grid-column:1/-1}.workday-table .workday-total{text-align:left}.workday-table .workday-actions{grid-column:2;grid-row:4}}
 
+
+/* Festivos: borde rojo y motivo visible sin ocultar otros marcadores */
+.day.holiday-day{border:2px solid #dc2626!important}
+.day.holiday-day.selected{border-color:#b91c1c!important}
+.holiday-label{display:block;font-size:9px;line-height:1.15;color:#b91c1c;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;padding:0 1px}
+.holiday-day-info{display:flex;flex-direction:column;gap:3px;padding:9px 11px;margin:6px 0 10px;border:1px solid #dc2626;border-left:4px solid #dc2626;border-radius:8px;background:rgba(220,38,38,.06);color:var(--text)}
+.holiday-day-info b{font-size:12px;color:#b91c1c;text-transform:uppercase;letter-spacing:.04em}
+.holiday-event{border-left:3px solid #dc2626!important;color:#b91c1c}
 </style>
 <title>Control de ausencias</title>
 </head>
@@ -714,12 +722,13 @@ function toDate(dateStr){
 
 function isWorkingDayDate(dateStr, holidays = []){
   const wd = toDate(dateStr).getDay();
-  return wd !== 0 && wd !== 6 && !holidays.includes(dateStr);
+  const holidayDates = holidays instanceof Set ? holidays : new Set((holidays || []).map(x => String(x).split(';')[0].trim()));
+  return wd !== 0 && wd !== 6 && !holidayDates.has(dateStr);
 }
 
 function workingDays(start, end, holidays = []){
   if (!start || !end || end < start) return 0;
-  const holidaySet = holidays instanceof Set ? holidays : new Set(holidays);
+  const holidaySet = holidays instanceof Set ? holidays : new Set((holidays || []).map(x => String(x).split(';')[0].trim()));
   let n = 0;
   const d = toDate(start);
   const last = toDate(end);
@@ -910,7 +919,7 @@ function normalizeSettings(settings){
   const annualDays = Number.isFinite(Number(s.annualDays)) ? Number(s.annualDays) : 22;
   // Bug corregido: si el usuario ha definido festivos (aunque sea lista vacía) se respetan.
   const holidays = Array.isArray(s.holidays)
-    ? [...new Set(s.holidays.filter((x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)))]
+    ? [...new Set(s.holidays.filter((x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}(;[^\r\n]*)?$/.test(x.trim())).map(x=>x.trim()))]
     : [...DEFAULT_HOLIDAYS];
   const yearNum = Number(s.year);
   const year = Number.isInteger(yearNum) && yearNum >= 2026 && yearNum <= 2100 ? yearNum : new Date().getFullYear();
@@ -1691,6 +1700,8 @@ function isSpecialGuardMorningWeek(employee,date,guards){
 }
 
 function daySummary(date, state, filters={}){
+  const holidayEntry=(state.settings.holidays||[]).find(x=>String(x).split(';')[0].trim()===date);
+  const holidayReason=holidayEntry ? (String(holidayEntry).split(';').slice(1).join(';').trim() || 'Festivo') : '';
   const rs = state.records.filter((r) => r.start <= date && r.end >= date && (!filters.employee || r.employeeId===filters.employee) && (!filters.type || r.type===filters.type));
   const ws = (state.workDays || []).filter((w) => w.start <= date && w.end >= date && (!filters.employee || w.employeeId===filters.employee) && filters.work!==false);
   const guard = filters.guards!==false && isGuardDate(date, state.settings.guards);
@@ -1704,10 +1715,11 @@ function daySummary(date, state, filters={}){
   const morningTags = filters.rest!==false ? visibleEmployees.filter(e => isSpecialGuardMorningWeek(e,date,state.settings.guards)) : [];
   return `<div class="card daydetail">
     <div class="card-head"><div><h3>Resumen del ${fmt(date)}</h3><p class="small muted">${rs.length ? rs.length + ' ausencia(s)' : 'Sin ausencias'} · ${ws.length} refuerzo(s)</p></div><button type="button" class="btn btn-secondary btn-sm" onclick="app.openRecordForDate('${date}')">${icon('solar:add-circle-linear', 16)} Añadir</button></div>
+    ${holidayEntry ? `<div class="holiday-day-info"><b>Festivo</b><span>${esc(holidayReason)}</span></div>` : ''}
     ${guard ? `<div class="guardinfo" style="margin-bottom:var(--space-2)">${icon('solar:shield-warning-linear', 15)} Guardia informativa</div>` : ''}
     ${morningTags.map(e=>`<div class="guard-rest-info" style="background:${esc(e.color)}18;border-left:4px solid ${esc(e.color)};padding:8px 10px;margin:6px 0;border-radius:6px;color:${esc(e.color)}"><b>${esc(e.name)} de mañana</b></div>`).join('')}
     ${guardRest.map(e=>`<div class="guard-rest-info" style="background:${esc(e.color)}18;border-left:4px solid ${esc(e.color)};padding:8px 10px;margin:6px 0;border-radius:6px;color:${esc(e.color)}"><b>${esc(e.name)} de mañana</b></div>`).join('')}
-    ${items}${workItems}${(!items && !workItems && !guardRest.length && !morningTags.length) ? '<div class="empty" style="padding:var(--space-4) 0"><strong>Día libre de ausencias</strong>No hay ausencias ni refuerzos registrados para este día.</div>' : ''}
+    ${items}${workItems}${(!items && !workItems && !guardRest.length && !morningTags.length && !holidayEntry) ? '<div class="empty" style="padding:var(--space-4) 0"><strong>Día libre de ausencias</strong>No hay ausencias ni refuerzos registrados para este día.</div>' : ''}
   </div>`;
 }
 
@@ -1749,6 +1761,8 @@ function renderCalendar(calDate, selectedDate, options={}){
     const guardRest=showRest?employees.filter(e=>isSpecialGuardRestDate(e,date,state.settings.guards)):[];
     const morningTags=showRest?employees.filter(e=>isSpecialGuardMorningWeek(e,date,state.settings.guards)):[];
     const today=date===iso(new Date());
+    const holidayEntry=(state.settings.holidays||[]).find(x=>String(x).split(';')[0].trim()===date);
+    const holidayReason=holidayEntry ? (String(holidayEntry).split(';').slice(1).join(';').trim() || 'Festivo') : '';
     const dots=rs.slice(0,5).map(r=>{const e=state.employees.find(x=>x.id===r.employeeId);return `<i class="empdot" title="${esc(e?.name||'')} · ${esc(r.type)}" style="background:${esc(e?.color||'#2d6cdf')}"></i>`}).join('');
     const squares=ws.slice(0,4).map(w=>{const e=state.employees.find(x=>x.id===w.employeeId);return `<i class="workday-square" title="Refuerzo: ${esc(e?.name||'')}" style="background:${esc(e?.color||'#2d6cdf')}"></i>`}).join('');
     const morningWeekTags=morningTags.map(e=>`<span class="guard-morning-triangle" title="${esc(e.name)} de mañana" aria-label="${esc(e.name)} de mañana" style="color:${esc(e.color)}">▲</span>`).join('');
@@ -1757,6 +1771,7 @@ function renderCalendar(calDate, selectedDate, options={}){
     const markers=(morningWeekTags||restTags)?`<div class="day-markers">${morningWeekTags}${restTags}</div>`:'';
     if(mode==='list'){
       const ev=[];
+      if(holidayEntry)ev.push(`<span class="calendar-event holiday-event">🎉 ${esc(holidayReason)}</span>`);
       if(guard)ev.push('<span class="calendar-event">🛡 Guardia</span>');
       rs.forEach(r=>{const e=state.employees.find(x=>x.id===r.employeeId);ev.push(`<span class="calendar-event"><i class="empdot" style="background:${esc(e?.color||'#2d6cdf')}"></i>${esc(e?.name||'')} · ${esc(r.type)}</span>`)});
       ws.forEach(w=>{const e=state.employees.find(x=>x.id===w.employeeId);ev.push(`<span class="calendar-event"><i class="workday-square" style="background:${esc(e?.color||'#2d6cdf')}"></i>${esc(e?.name||'')} · Refuerzo</span>`)});
@@ -1764,7 +1779,7 @@ function renderCalendar(calDate, selectedDate, options={}){
       morningTags.forEach(e=>ev.push(`<span class="calendar-event" style="border-left:3px solid ${esc(e.color)}">▲ ${esc(e.name)} · mañana</span>`));
       listItems.push(`<div class="calendar-list-day" onclick="app.selectDay('${date}')"><div class="calendar-list-date">${d.toLocaleDateString('es-ES',{weekday:'short',day:'2-digit',month:'short'})}</div><div class="calendar-list-events">${ev.join('')||'<span class="small muted">Sin incidencias</span>'}</div></div>`);
     } else {
-      cells+=`<div class="day ${guard?'guardday':''} ${today?'today':''} ${selectedDate===date?'selected':''}" onclick="app.selectDay('${date}')" role="button" tabindex="0" aria-label="${date}"><span class="day-num">${d.getDate()}</span>${rs.length?`<span class="day-count">${rs.length}</span><span class="day-dots">${dots}</span>`:''}${squares?`<span class="workday-squares">${squares}</span>`:''}${guardTag}${markers}</div>`;
+      cells+=`<div class="day ${guard?'guardday':''} ${holidayEntry?'holiday-day':''} ${today?'today':''} ${selectedDate===date?'selected':''}" onclick="app.selectDay('${date}')" role="button" tabindex="0" aria-label="${date}"><span class="day-num">${d.getDate()}</span>${holidayEntry?`<span class="holiday-label" title="${esc(holidayReason)}">${esc(holidayReason)}</span>`:''}${rs.length?`<span class="day-count">${rs.length}</span><span class="day-dots">${dots}</span>`:''}${squares?`<span class="workday-squares">${squares}</span>`:''}${guardTag}${markers}</div>`;
     }
   }
   if(mode==='week'&&mode!=='list'){
@@ -1880,8 +1895,8 @@ function renderSettings(){
     <section class="card">
       <div class="card-head"><h3>Vacaciones y festivos</h3><span class="kpi-icon">${icon('solar:umbrella-linear', 16)}</span></div>
       <div class="field"><label for="annual">Días laborables anuales por defecto</label><input id="annual" type="number" min="0" max="365" value="${state.settings.annualDays}"></div>
-      <div class="field"><label for="holidays">Festivos de Olvera (uno por línea, AAAA-MM-DD)</label><textarea id="holidays" rows="5" placeholder="2026-01-01">${state.settings.holidays.join('\n')}</textarea></div>
-      <p class="help">Puedes añadir o quitar fechas manualmente. Los festivos que borres no se vuelven a añadir automáticamente.</p>
+      <div class="field"><label for="holidays">Festivos de Olvera (uno por línea: AAAA-MM-DD;Motivo)</label><textarea id="holidays" rows="5" placeholder="2026-01-01;Año Nuevo">${state.settings.holidays.join('\n')}</textarea></div>
+      <p class="help">Formato: fecha;motivo. Ejemplo: 2026-01-01;Año Nuevo. Si omites el motivo, aparecerá «Festivo». Los festivos que borres no se vuelven a añadir automáticamente.</p>
       <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="app.restoreDefaultHolidays()">Restaurar festivos</button><button type="button" class="btn btn-primary" onclick="app.saveSettings()">Guardar</button></div>
     </section>
 
@@ -1942,7 +1957,7 @@ function saveSettings(){
   const n = Number($('#annual').value);
   const h = $('#holidays').value.split(/\n/).map((x) => x.trim()).filter(Boolean);
   if (!Number.isFinite(n) || n < 0) { toast('Número de días no válido'); return; }
-  if (h.some((x) => !/^\d{4}-\d{2}-\d{2}$/.test(x))) { toast('Revisa el formato de los festivos'); return; }
+  if (h.some((x) => !/^\d{4}-\d{2}-\d{2}(;[^;\r\n]+)?$/.test(x))) { toast('Revisa el formato: AAAA-MM-DD;Motivo'); return; }
   state.settings.annualDays = n;
   state.settings.holidays = [...new Set(h)];
   save('Ajustes generales modificados');
